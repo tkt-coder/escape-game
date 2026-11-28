@@ -1,0 +1,1432 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>部室スマートロック管理AI「M.U.S.I.C.」System v2.4</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter, Noto Sans JP, JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+
+  <style>
+    /* ==========================================================================
+       基本スタイル & テーマ変数（ステージ進行に応じて色や演出が変化）
+       ========================================================================== */
+    :root {
+      --bg-outer: #030712;
+      --bg-app: #0a1120;
+      --bg-header: rgba(13, 22, 41, 0.92);
+      --bg-ai-bubble: #132038;
+      --border-ai-bubble: rgba(56, 189, 248, 0.3);
+      --bg-user-bubble: #0284c7;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.35);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --input-bg: #111c33;
+      --scanline-opacity: 0.04;
+    }
+
+    /* Stage 3: WARNING（アンバー・オレンジ警告） */
+    body.theme-warning {
+      --bg-outer: #140b02;
+      --bg-app: #1a1106;
+      --bg-header: rgba(33, 20, 6, 0.94);
+      --bg-ai-bubble: #291b0a;
+      --border-ai-bubble: rgba(245, 158, 11, 0.45);
+      --bg-user-bubble: #d97706;
+      --accent: #f59e0b;
+      --accent-glow: rgba(245, 158, 11, 0.4);
+      --input-bg: #241608;
+      --scanline-opacity: 0.08;
+    }
+
+    /* Stage 4: DANGER（不穏な赤み・暴走直前） */
+    body.theme-danger {
+      --bg-outer: #160509;
+      --bg-app: #1d090f;
+      --bg-header: rgba(38, 10, 18, 0.94);
+      --bg-ai-bubble: #2d1018;
+      --border-ai-bubble: rgba(244, 63, 94, 0.5);
+      --bg-user-bubble: #be123c;
+      --accent: #fb7185;
+      --accent-glow: rgba(244, 63, 94, 0.45);
+      --input-bg: #260c14;
+      --scanline-opacity: 0.12;
+    }
+
+    /* Final Stage: CRITICAL LOCKDOWN（真っ赤な暴走・ロックダウン） */
+    body.theme-critical {
+      --bg-outer: #1a0202;
+      --bg-app: #220406;
+      --bg-header: rgba(50, 6, 10, 0.95);
+      --bg-ai-bubble: #3a080c;
+      --border-ai-bubble: rgba(239, 68, 68, 0.75);
+      --bg-user-bubble: #991b1b;
+      --accent: #ef4444;
+      --accent-glow: rgba(239, 68, 68, 0.65);
+      --input-bg: #2c070a;
+      --scanline-opacity: 0.2;
+    }
+
+    /* Clear: UNLOCKED（爽やかなエメラルドグリーン） */
+    body.theme-unlocked {
+      --bg-outer: #02140d;
+      --bg-app: #062016;
+      --bg-header: rgba(6, 38, 26, 0.94);
+      --bg-ai-bubble: #0a3324;
+      --border-ai-bubble: rgba(52, 211, 153, 0.5);
+      --bg-user-bubble: #059669;
+      --accent: #34d399;
+      --accent-glow: rgba(52, 211, 153, 0.45);
+      --input-bg: #082b1e;
+      --scanline-opacity: 0.03;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      background-color: var(--bg-outer);
+      color: var(--text-main);
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      transition: background-color 0.6s ease;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* アプリ本体コンテナ（スマホは全画面、PCは中央に端末フレーム表示） */
+    #app-shell {
+      background-color: var(--bg-app);
+      transition: background-color 0.6s ease, box-shadow 0.6s ease, border-color 0.6s ease;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.7), 0 0 25px var(--accent-glow);
+      position: relative;
+      height: 100dvh;
+    }
+
+    @media (min-width: 640px) {
+      #app-shell {
+        height: min(92dvh, 840px);
+        border: 1px solid var(--border-ai-bubble);
+      }
+    }
+
+    /* スキャンライン演出（SFターミナル感） */
+    .scanlines::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0) 0px,
+        rgba(0, 0, 0, 0) 2px,
+        rgba(0, 0, 0, 0.35) 3px,
+        rgba(0, 0, 0, 0.35) 4px
+      );
+      opacity: var(--scanline-opacity);
+      pointer-events: none;
+      z-index: 25;
+      transition: opacity 0.6s ease;
+    }
+
+    /* CRITICAL状態の赤色ビネット脈動 */
+    .critical-vignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+      box-shadow: inset 0 0 70px rgba(239, 68, 68, 0.55);
+    }
+
+    body.theme-critical .critical-vignette {
+      opacity: 1;
+      animation: pulseVignette 1.6s ease-in-out infinite;
+    }
+
+    @keyframes pulseVignette {
+      0%, 100% { box-shadow: inset 0 0 45px rgba(239, 68, 68, 0.35); }
+      50% { box-shadow: inset 0 0 95px rgba(239, 68, 68, 0.75); }
+    }
+
+    /* チャットエリアのカスタムスクロールバー */
+    #chat-container::-webkit-scrollbar {
+      width: 5px;
+    }
+    #chat-container::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    #chat-container::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 9999px;
+    }
+
+    /* ==========================================================================
+       グリッチ・画面揺れ・メッセージ登場アニメーション
+       ========================================================================== */
+    @keyframes msgPop {
+      0% { opacity: 0; transform: translateY(10px) scale(0.98); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .animate-msg {
+      animation: msgPop 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* 軽微なグリッチ（Stage 2クリア時など） */
+    @keyframes glitchLight {
+      0% { transform: translate(0, 0); filter: none; }
+      20% { transform: translate(-3px, 1px); filter: hue-rotate(30deg) brightness(1.15); }
+      40% { transform: translate(3px, -1px); filter: contrast(1.3); }
+      60% { transform: translate(-2px, 0); filter: hue-rotate(-20deg); }
+      80% { transform: translate(2px, 1px); filter: none; }
+      100% { transform: translate(0, 0); filter: none; }
+    }
+    .glitch-light {
+      animation: glitchLight 0.38s steps(2, end);
+    }
+
+    /* 強力なグリッチ＆シェイク（暴走・ロックダウン突入時） */
+    @keyframes glitchHeavy {
+      0% { transform: translate(0, 0) skew(0deg); filter: none; }
+      10% { transform: translate(-7px, 3px) skew(-2deg); filter: hue-rotate(90deg) contrast(1.8) saturate(2); }
+      25% { transform: translate(7px, -4px) skew(3deg); filter: invert(0.15) brightness(1.3); }
+      40% { transform: translate(-5px, -2px) skew(-1deg); filter: hue-rotate(-60deg) contrast(1.6); }
+      55% { transform: translate(6px, 3px) skew(2deg); filter: brightness(0.8) contrast(2); }
+      70% { transform: translate(-4px, 2px) skew(-2deg); filter: hue-rotate(40deg); }
+      85% { transform: translate(3px, -2px) skew(1deg); filter: contrast(1.3); }
+      100% { transform: translate(0, 0) skew(0deg); filter: none; }
+    }
+    .glitch-heavy {
+      animation: glitchHeavy 0.65s steps(2, end);
+    }
+
+    /* テキストの微振動（CRITICAL時のタイトルなど） */
+    @keyframes textJitter {
+      0%, 92%, 100% { transform: translate(0, 0); text-shadow: none; }
+      94% { transform: translate(-2px, 0); text-shadow: 2px 0 #38bdf8, -2px 0 #ef4444; }
+      96% { transform: translate(2px, 1px); text-shadow: -2px 0 #38bdf8, 2px 0 #ef4444; }
+      98% { transform: translate(-1px, -1px); text-shadow: 1px 0 #fbbf24; }
+    }
+    body.theme-critical .jitter-text {
+      animation: textJitter 2.4s infinite;
+    }
+
+    /* タイピングインジケーター（...） */
+    @keyframes typingBounce {
+      0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+      30% { transform: translateY(-5px); opacity: 1; }
+    }
+    .typing-dot {
+      animation: typingBounce 1.1s infinite ease-in-out;
+    }
+    .typing-dot:nth-child(2) { animation-delay: 0.16s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.32s; }
+
+    /* バブルカラー適用 */
+    .ai-bubble {
+      background-color: var(--bg-ai-bubble);
+      border: 1px solid var(--border-ai-bubble);
+      transition: background-color 0.5s ease, border-color 0.5s ease;
+    }
+    .user-bubble {
+      background-color: var(--bg-user-bubble);
+      transition: background-color 0.5s ease;
+    }
+    .header-panel {
+      background-color: var(--bg-header);
+      border-bottom: 1px solid var(--border-ai-bubble);
+      transition: background-color 0.5s ease, border-color 0.5s ease;
+    }
+    .input-panel {
+      background-color: var(--bg-header);
+      border-top: 1px solid var(--border-ai-bubble);
+      transition: background-color 0.5s ease, border-color 0.5s ease;
+    }
+    .text-input-box {
+      background-color: var(--input-bg);
+      border: 1px solid var(--border-ai-bubble);
+      transition: border-color 0.25s ease, background-color 0.5s ease;
+    }
+    .text-input-box:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-glow);
+    }
+  </style>
+</head>
+
+<body class="theme-normal min-h-screen flex items-center justify-center sm:p-4">
+
+  <!-- メイン端末フレーム -->
+  <div id="app-shell" class="scanlines w-full max-w-md flex flex-col sm:rounded-3xl overflow-hidden">
+
+    <!-- 暴走時の赤色ビネット演出 -->
+    <div class="critical-vignette"></div>
+
+    <!-- ======================================================================
+         オープニング画面オーバーレイ
+         ====================================================================== -->
+    <div id="opening-overlay" class="absolute inset-0 z-40 flex flex-col items-center justify-between p-6 sm:p-8 bg-slate-950/95 backdrop-blur-md text-center">
+      <!-- 上部システムラベル -->
+      <div class="w-full flex items-center justify-between text-xs font-mono-tech text-sky-400/80 border-b border-sky-500/20 pb-3">
+        <span>SMART-LOCK TERMINAL</span>
+        <span class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
+          DOOR: LOCKED
+        </span>
+      </div>
+
+      <!-- 中央メインビジュアル -->
+      <div class="my-auto flex flex-col items-center">
+        <!-- AIコアアイコン（インラインSVG） -->
+        <div class="relative w-24 h-24 mb-6 flex items-center justify-center">
+          <div class="absolute inset-0 rounded-full border-2 border-sky-400/30 animate-ping" style="animation-duration: 2.6s;"></div>
+          <div class="w-20 h-20 rounded-2xl bg-gradient-to-br from-sky-500/20 to-indigo-600/30 border border-sky-400/50 flex items-center justify-center shadow-[0_0_30px_rgba(56,189,248,0.3)]">
+            <svg class="w-11 h-11 text-sky-300" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+            </svg>
+          </div>
+        </div>
+
+        <p class="font-mono-tech text-xs tracking-[0.22em] text-sky-400 mb-2">SYSTEM v2.4 // EMERGENCY</p>
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-white mb-2">
+          部室スマートロック管理AI<br>
+          <span class="text-sky-400 font-mono-tech">「M.U.S.I.C.」</span>
+        </h1>
+
+        <div class="mt-5 p-4 rounded-2xl bg-slate-900/90 border border-sky-500/25 text-left text-sm leading-relaxed text-slate-300 shadow-inner">
+          <p class="mb-2.5">
+            部室の電子ロックが自動施錠されました。管理AI「M.U.S.I.C.」のセキュリティ認証を突破して脱出してください。
+          </p>
+          <p class="text-xs text-sky-300/90 flex items-start gap-1.5">
+            <svg class="w-4 h-4 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>困ったときは画面右上の「ヒント」ボタン、またはチャットで「ヒント」と入力してください。</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- スタートボタン -->
+      <div class="w-full pt-4">
+        <button id="start-btn" type="button"
+          class="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 active:scale-[0.98] text-white font-bold text-base shadow-[0_0_25px_rgba(56,189,248,0.45)] transition-all flex items-center justify-center gap-2 cursor-pointer">
+          <span>接続を開始する</span>
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+          </svg>
+        </button>
+        <p class="mt-3 text-[11px] text-slate-500 font-mono-tech">AUDIO EFFECTS ENABLED // MOBILE OPTIMIZED</p>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         ヘッダー（システム名・ステータス・タイマー・機能ボタン）
+         ====================================================================== -->
+    <header class="header-panel shrink-0 z-30 px-3.5 pt-3 pb-2.5 backdrop-blur-md">
+      <div class="flex items-center justify-between gap-2">
+        <!-- 左：AIアイコン & 名前 & ステータス -->
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div id="ai-avatar-header" class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/50 flex items-center justify-center shrink-0 transition-colors duration-500">
+            <svg class="w-5 h-5 text-sky-300 transition-colors duration-500" id="ai-avatar-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <h2 class="font-mono-tech font-bold text-sm tracking-wide text-white truncate jitter-text">M.U.S.I.C. LOCK AI</h2>
+            </div>
+            <div class="flex items-center gap-2 mt-0.5">
+              <span id="status-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono-tech font-bold bg-sky-500/20 text-sky-300 border border-sky-400/40 transition-all">
+                <span id="status-dot" class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
+                <span id="status-text">NORMAL</span>
+              </span>
+              <span id="timer-display" class="font-mono-tech text-xs text-slate-300 tabular-nums">00:00</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右：アクションボタン（サウンド / ヒント / リセット） -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <!-- サウンドON/OFF -->
+          <button id="sound-btn" type="button" title="サウンド ON/OFF" aria-label="サウンド ON/OFF"
+            class="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-600/40 flex items-center justify-center text-slate-200 transition active:scale-95 cursor-pointer">
+            <!-- ONアイコン -->
+            <svg id="icon-sound-on" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+            </svg>
+            <!-- OFFアイコン -->
+            <svg id="icon-sound-off" class="w-4 h-4 hidden text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+            </svg>
+          </button>
+
+          <!-- ヒントボタン -->
+          <button id="hint-btn" type="button" title="ヒントを見る"
+            class="h-9 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 flex items-center gap-1 text-amber-300 text-xs font-bold transition active:scale-95 cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+            </svg>
+            <span>ヒント</span>
+          </button>
+
+          <!-- リセットボタン -->
+          <button id="reset-btn" type="button" title="最初からやり直す" aria-label="最初からやり直す"
+            class="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-600/40 flex items-center justify-center text-slate-300 transition active:scale-95 cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 進行度バー（認証ステップ 1/4 〜 4/4 → OVERRIDE） -->
+      <div class="mt-2.5 pt-2 border-t border-white/10">
+        <div class="flex items-center justify-between text-[11px] font-mono-tech mb-1.5">
+          <span id="progress-label" class="text-sky-300 font-semibold">認証ステップ 1/4</span>
+          <span id="progress-sub" class="text-slate-400">SYSTEM v2.4</span>
+        </div>
+        <div class="grid grid-cols-5 gap-1.5" id="progress-segments">
+          <div class="h-1.5 rounded-full bg-slate-700/80 overflow-hidden"><div class="seg-fill h-full w-0 transition-all duration-500"></div></div>
+          <div class="h-1.5 rounded-full bg-slate-700/80 overflow-hidden"><div class="seg-fill h-full w-0 transition-all duration-500"></div></div>
+          <div class="h-1.5 rounded-full bg-slate-700/80 overflow-hidden"><div class="seg-fill h-full w-0 transition-all duration-500"></div></div>
+          <div class="h-1.5 rounded-full bg-slate-700/80 overflow-hidden"><div class="seg-fill h-full w-0 transition-all duration-500"></div></div>
+          <div class="h-1.5 rounded-full bg-slate-700/80 overflow-hidden"><div class="seg-fill h-full w-0 transition-all duration-500"></div></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ======================================================================
+         チャットメッセージ一覧エリア
+         ====================================================================== -->
+    <main id="chat-container" class="flex-1 overflow-y-auto px-3.5 py-4 space-y-3.5 scroll-smooth z-10">
+      <!-- JavaScriptによって動的にメッセージが挿入されます -->
+    </main>
+
+    <!-- ======================================================================
+         下部入力エリア
+         ====================================================================== -->
+    <footer class="input-panel shrink-0 z-30 p-3 backdrop-blur-md">
+      <!-- クリア後に表示する「リザルトを見る」バー -->
+      <div id="cleared-bar" class="hidden flex items-center gap-2">
+        <button id="show-result-btn" type="button"
+          class="flex-1 py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition active:scale-[0.98] cursor-pointer">
+          脱出リザルトを表示する
+        </button>
+        <button id="play-again-bar-btn" type="button"
+          class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-emerald-400/40 text-emerald-300 font-bold text-sm transition active:scale-[0.98] cursor-pointer">
+          もう1回
+        </button>
+      </div>
+
+      <!-- 通常入力フォーム -->
+      <form id="chat-form" class="flex items-center gap-2" autocomplete="off">
+        <input id="chat-input" type="text" placeholder="答えを入力してください..." enterkeyhint="send"
+          class="text-input-box flex-1 h-12 px-4 rounded-2xl text-sm sm:text-base text-white placeholder-slate-400" />
+        <button id="send-btn" type="submit" aria-label="送信"
+          class="h-12 w-12 shrink-0 rounded-2xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center shadow-lg transition active:scale-95 cursor-pointer">
+          <svg class="w-5 h-5 translate-x-0.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+          </svg>
+        </button>
+      </form>
+    </footer>
+
+    <!-- ======================================================================
+         リセット確認モーダル（alert/confirmの代わり）
+         ====================================================================== -->
+    <div id="reset-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+      <div class="w-full max-w-xs rounded-2xl bg-slate-900 border border-slate-700 p-5 shadow-2xl animate-msg">
+        <h3 class="text-base font-bold text-white mb-2">最初からやり直しますか？</h3>
+        <p class="text-xs text-slate-300 leading-relaxed mb-5">
+          現在の進行状況・チャット履歴・経過タイマーがすべてリセットされます。
+        </p>
+        <div class="flex items-center gap-2.5">
+          <button id="cancel-reset-btn" type="button"
+            class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold transition cursor-pointer">
+            キャンセル
+          </button>
+          <button id="confirm-reset-btn" type="button"
+            class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold transition cursor-pointer">
+            リセットする
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         脱出成功リザルトモーダル
+         ====================================================================== -->
+    <div id="clear-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+      <div class="w-full max-w-sm rounded-3xl bg-gradient-to-b from-emerald-950/95 to-slate-950 border border-emerald-400/50 p-6 text-center shadow-[0_0_50px_rgba(52,211,153,0.3)] animate-msg">
+        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-emerald-500/20 border border-emerald-400/60 flex items-center justify-center shadow-[0_0_25px_rgba(52,211,153,0.4)]">
+          <svg class="w-9 h-9 text-emerald-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z" />
+          </svg>
+        </div>
+
+        <p class="font-mono-tech text-xs tracking-[0.22em] text-emerald-400 mb-1">SECURITY OVERRIDDEN // UNLOCKED</p>
+        <h2 class="text-2xl font-bold text-white mb-1">脱出成功！</h2>
+        <p class="text-xs text-emerald-200/80 mb-5">暴走した管理AI「M.U.S.I.C.」を攻略し、部室のロックを解除しました！</p>
+
+        <!-- 成績カード -->
+        <div class="grid grid-cols-2 gap-3 mb-4">
+          <div class="p-3 rounded-2xl bg-slate-900/80 border border-emerald-500/25">
+            <p class="text-[11px] text-slate-400 font-mono-tech">CLEAR TIME</p>
+            <p id="result-time" class="text-xl font-bold font-mono-tech text-emerald-300 mt-0.5">00:00</p>
+          </div>
+          <div class="p-3 rounded-2xl bg-slate-900/80 border border-emerald-500/25">
+            <p class="text-[11px] text-slate-400 font-mono-tech">HINTS USED</p>
+            <p id="result-hints" class="text-xl font-bold font-mono-tech text-amber-300 mt-0.5">0 回</p>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-400/30 mb-6">
+          <p class="text-[11px] text-emerald-300/80 font-mono-tech mb-0.5">ACQUIRED TITLE / 獲得称号</p>
+          <p id="result-rank" class="text-lg font-bold text-white">脱出マスター</p>
+        </div>
+
+        <div class="space-y-2.5">
+          <button id="close-clear-btn" type="button"
+            class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition active:scale-[0.98] cursor-pointer">
+            チャット履歴を見る
+          </button>
+          <button id="replay-btn" type="button"
+            class="w-full py-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600/50 text-slate-200 font-semibold text-sm transition active:scale-[0.98] cursor-pointer">
+            最初からもう一度プレイ
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /#app-shell -->
+
+  <script>
+    /* ==========================================================================
+       ★ 運営用カスタマイズエリア ★
+       問題文・正解リスト・ヒント・クリア時のセリフはすべてここにまとめています。
+       内容を書き換えるだけで、簡単にオリジナルの謎へアレンジできます！
+       ========================================================================== */
+    const GAME_DATA = {
+      // オープニング直後のAIの最初の挨拶
+      welcomeMessage:
+        '部室スマートロック管理AI「M.U.S.I.C.」System v2.4へようこそ。\n現在、緊急セキュリティプロトコルにより部室の扉が施錠されています。\n\n脱出するには、これから出題する4段階のセキュリティ認証をすべて突破してください。',
+
+      // 各ステージの定義（stageIndex: 0〜3 が通常4問、4 が最終バグ攻略ステージ）
+      stages: [
+        /* -------------------- Stage 1 -------------------- */
+        {
+          id: 1,
+          label: '認証ステップ 1/4',
+          statusText: 'NORMAL',
+          theme: 'theme-normal',
+          question:
+            '認証レベル1：規則性テスト\n\nO T T F F S S E N ?\n\n「？」に入るアルファベットを1文字で入力してください。',
+          // 正解パターン（半角大文字・カタカナ正規化後に比較されます）
+          answers: ['T'],
+          hints: [
+            '英語で何かを1から順に数えてみてください。',
+            'One, Two, Three, Four... それぞれの頭文字です。10番目は？'
+          ],
+          wrongReply: '認証エラー。入力された文字は規則性と一致しません。もう一度考えて入力してください。',
+          clearReply: '認証レベル1、クリア確認。さすがですね。続いて次の認証へ移行します。'
+        },
+
+        /* -------------------- Stage 2 -------------------- */
+        {
+          id: 2,
+          label: '認証ステップ 2/4',
+          statusText: 'NORMAL',
+          theme: 'theme-normal',
+          question:
+            '認証レベル2：部室備品データ照合\n\n次の3つの楽器を、本体の【背の低い順】に並べて入力してください。\n・フルート\n・アルトクラリネット\n・トランペット\n\n※頭文字3文字（例：アフト）または楽器名を並べて入力',
+          answers: [
+            'トフア',
+            'トランペットフルートアルトクラリネット'
+          ],
+          // 惜しい回答（背の高い順で答えてしまった場合）の特別誘導
+          nearMissAnswers: [
+            'アフト',
+            'アルトクラリネットフルートトランペット'
+          ],
+          nearMissReply: '惜しい！それは背の高い順です。背の「低い順（短い順）」に並べて入力してみてください。',
+          hints: [
+            'それぞれの楽器の「本体の全長」を思い浮かべてみてください。',
+            'トランペットは約50cm、フルートは約67cm、アルトクラリネットは約95cmです。低い順に頭文字3文字で！'
+          ],
+          wrongReply: '備品データと一致しません。背の「低い順」になっているか、頭文字3文字（例：アフト）または楽器名で再確認してください。',
+          clearReply: '認証完了……おや？メモリ領域に軽微なノイズを検出しました。……問題ありません、続行します。',
+          onClearEffect: 'lightGlitch'
+        },
+
+        /* -------------------- Stage 3 -------------------- */
+        {
+          id: 3,
+          label: '認証ステップ 3/4',
+          statusText: 'WARNING',
+          theme: 'theme-warning',
+          question:
+            '認証レベル3：論理回路チェック\n\n4枚のエースと1枚のジョーカーが横一列に並んでいる。次の条件をすべて満たすとき、5枚のカードの並びを【左から順】に答えよ。\n\n1. クラブはハートの右隣り。\n2. ダイヤもジョーカーもスペードの隣りではない。\n3. ダイヤもジョーカーもクラブの隣りではない。\n4. ダイヤもスペードもハートの隣りではない。\n\n※左から順に頭文字5文字（例：スハクダジ）で入力',
+          answers: [
+            'ダジハクス',
+            'ダイヤジョーカーハートクラブスペード',
+            'ダイヤジョーカーハートクローバースペード'
+          ],
+          hints: [
+            '条件1・2・4に注目！スペードの隣になれるカードは1種類しかありません。',
+            '「ハート・クラブ・スペード」の3枚が右側にこの順で並びます。残る左の2枚（ダイヤとジョーカー）は条件4から決まります！'
+          ],
+          wrongReply: '論理エラー……条件と一致シテイマセン。4つの条件をもう一度見直して、左から順に頭文字5文字で入力してください。',
+          clearReply: '認証レベル3突破……ぐっ、処理負荷ガ急上昇中……システムノ制御ガ不安定デス……',
+          // クリア時に漏れるエラーログ（最終大謎の伏線）
+          clearSystemLog: '[WARN] INPUT_BUFFER_SYNC_ERR ... 文字列読込順異常の兆候を検知',
+          onClearEffect: 'heavyGlitch'
+        },
+
+        /* -------------------- Stage 4 -------------------- */
+        {
+          id: 4,
+          label: '認証ステップ 4/4',
+          statusText: 'WARNING',
+          theme: 'theme-danger',
+          question:
+            '認証レベ…ル4：音声キー照合\n\nシ♭ ミ ラ ド シ (in C)\n\nコノ音階ノ表ス言葉ヲ入力セヨ。',
+          answers: [
+            'BEACH',
+            'ビーチ'
+          ],
+          hints: [
+            'ドレミ（イタリア音名）を、吹奏楽や音楽でよく使う「ドイツ音名」に変換してみてください。',
+            'シ♭＝B、ミ＝E、ラ＝A、ド＝C、シ＝H です。繋げて読むと英語の単語になります！'
+          ],
+          wrongReply: 'エラー！音声キーガ一致シナイ……ドイツ音名（B・E・A・C…）ヲ思い出セ……！',
+          clearReply: '認証ハ全テ完了シタ……ダガ、管理権限ハ私ガ乗ッ取ッタ！\nオ前タチヲ部室カラ出スワケニハ行カナイ。\n\n正常ナ扉ノ解除コマンドハ「OPEN」ダガ、何度打ッテモ絶対ニ通サナイゾ！フハハハ！',
+          clearSystemLog: '[CRITICAL_BUG] 入力パース異常発生中：受信テキストが逆順処理されています',
+          onClearEffect: 'criticalLockdown'
+        },
+
+        /* -------------------- Final Stage (バグ攻略) -------------------- */
+        {
+          id: 5,
+          label: 'OVERRIDE // 最終攻略',
+          statusText: 'CRITICAL',
+          theme: 'theme-critical',
+          isFinalBugStage: true,
+          // 逆順入力による正解リスト（NEPO → OPEN / ョジイカ → カイジョ）
+          answers: ['NEPO', 'ョジイカ'],
+          hints: [
+            'AIが返してくる「受信データ」の文字をよく見てください。あなたが打った文字と何か違いませんか？',
+            'AIは入力された文字を「逆さま」に読んでしまっています。AIに「OPEN」と認識させるには、何て打てばいいでしょう？'
+          ]
+        }
+      ]
+    };
+
+    /* ==========================================================================
+       Web Audio API サウンドエンジン（外部ファイル不要の電子音）
+       ========================================================================== */
+    const SoundFX = {
+      ctx: null,
+      enabled: true,
+
+      init() {
+        try {
+          if (!this.ctx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (AudioContext) this.ctx = new AudioContext();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+        } catch (e) {
+          console.warn('Audio init skipped:', e);
+        }
+      },
+
+      // 単音ビープ再生ヘルパー
+      tone(freq, duration, type = 'sine', volume = 0.08, delay = 0) {
+        if (!this.enabled || !this.ctx) return;
+        try {
+          const now = this.ctx.currentTime + delay;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        } catch (e) {
+          // 再生失敗時は無音で継続
+        }
+      },
+
+      // 送信音
+      playSend() {
+        this.tone(720, 0.07, 'sine', 0.06, 0);
+        this.tone(960, 0.08, 'sine', 0.05, 0.05);
+      },
+
+      // AI受信音
+      playReceive() {
+        this.tone(520, 0.06, 'triangle', 0.05, 0);
+      },
+
+      // 正常認証成功チャイム
+      playSuccess() {
+        this.tone(523.25, 0.14, 'triangle', 0.09, 0);     // C5
+        this.tone(659.25, 0.14, 'triangle', 0.09, 0.10);  // E5
+        this.tone(783.99, 0.24, 'triangle', 0.10, 0.20);  // G5
+      },
+
+      // 不正解ビープ
+      playError() {
+        this.tone(210, 0.14, 'sawtooth', 0.06, 0);
+        this.tone(175, 0.18, 'sawtooth', 0.06, 0.13);
+      },
+
+      // グリッチ・警告ノイズ音
+      playGlitch(heavy = false) {
+        if (!this.enabled || !this.ctx) return;
+        const steps = heavy ? 8 : 4;
+        for (let i = 0; i < steps; i++) {
+          const freq = heavy ? (100 + Math.random() * 900) : (250 + Math.random() * 500);
+          this.tone(freq, 0.06, 'sawtooth', heavy ? 0.075 : 0.045, i * 0.055);
+        }
+      },
+
+      // ヒント表示音
+      playHint() {
+        this.tone(587.33, 0.10, 'sine', 0.06, 0);
+        this.tone(880.00, 0.15, 'sine', 0.06, 0.09);
+      },
+
+      // 脱出成功ファンファーレ
+      playFanfare() {
+        const notes = [
+          { f: 523.25, d: 0.15, t: 0.00 }, // C5
+          { f: 659.25, d: 0.15, t: 0.12 }, // E5
+          { f: 783.99, d: 0.15, t: 0.24 }, // G5
+          { f: 1046.50, d: 0.45, t: 0.36 }, // C6
+          { f: 783.99, d: 0.14, t: 0.56 }, // G5
+          { f: 1046.50, d: 0.65, t: 0.70 }  // C6
+        ];
+        notes.forEach(n => this.tone(n.f, n.d, 'triangle', 0.11, n.t));
+      }
+    };
+
+    /* ==========================================================================
+       文字列正規化ユーティリティ（表記ゆれを吸収してストレスなく判定）
+       ========================================================================== */
+    function toHalfWidth(str) {
+      return str.replace(/[！-～]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0));
+    }
+
+    function hiraToKata(str) {
+      return str.replace(/[\u3041-\u3096]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0x60));
+    }
+
+    // 判定用の正規化（空白・記号除去、全角→半角、小文字→大文字、ひらがな→カタカナ）
+    function normalizeForAnswer(raw) {
+      let s = String(raw || '').trim();
+      s = toHalfWidth(s);
+      s = s.toUpperCase();
+      s = hiraToKata(s);
+      // 区切り記号（スペース、中黒、矢印、カンマ、読点、スラッシュ、ハイフン等）を除去
+      // ※長音記号「ー」は「フルート」「ビーチ」等に必要なので残す
+      s = s.replace(/[\s　・→⇒＞>,、./|「」『』()（）\-－_]/g, '');
+      return s;
+    }
+
+    // 文字列を1文字ずつ安全に逆順にする（サロゲートペア対応）
+    function reverseString(str) {
+      return Array.from(str).reverse().join('');
+    }
+
+    /* ==========================================================================
+       ゲーム状態管理 & DOM参照
+       ========================================================================== */
+    const state = {
+      started: false,
+      cleared: false,
+      stageIndex: 0,           // 0〜4
+      hintStepByStage: {},     // 各ステージでどこまでヒントを出したか (0, 1, 2)
+      totalHintsUsed: 0,       // クリア画面用の合計ヒント使用回数
+      elapsedSeconds: 0,
+      timerId: null,
+      isBusy: false            // AI返信中フラグ（二重送信防止）
+    };
+
+    const dom = {
+      body: document.body,
+      appShell: document.getElementById('app-shell'),
+      openingOverlay: document.getElementById('opening-overlay'),
+      startBtn: document.getElementById('start-btn'),
+      chatContainer: document.getElementById('chat-container'),
+      chatForm: document.getElementById('chat-form'),
+      chatInput: document.getElementById('chat-input'),
+      sendBtn: document.getElementById('send-btn'),
+      statusBadge: document.getElementById('status-badge'),
+      statusDot: document.getElementById('status-dot'),
+      statusText: document.getElementById('status-text'),
+      timerDisplay: document.getElementById('timer-display'),
+      progressLabel: document.getElementById('progress-label'),
+      progressSub: document.getElementById('progress-sub'),
+      progressSegments: document.querySelectorAll('#progress-segments .seg-fill'),
+      aiAvatarHeader: document.getElementById('ai-avatar-header'),
+      aiAvatarIcon: document.getElementById('ai-avatar-icon'),
+      soundBtn: document.getElementById('sound-btn'),
+      iconSoundOn: document.getElementById('icon-sound-on'),
+      iconSoundOff: document.getElementById('icon-sound-off'),
+      hintBtn: document.getElementById('hint-btn'),
+      resetBtn: document.getElementById('reset-btn'),
+      resetModal: document.getElementById('reset-modal'),
+      cancelResetBtn: document.getElementById('cancel-reset-btn'),
+      confirmResetBtn: document.getElementById('confirm-reset-btn'),
+      clearModal: document.getElementById('clear-modal'),
+      resultTime: document.getElementById('result-time'),
+      resultHints: document.getElementById('result-hints'),
+      resultRank: document.getElementById('result-rank'),
+      closeClearBtn: document.getElementById('close-clear-btn'),
+      replayBtn: document.getElementById('replay-btn'),
+      clearedBar: document.getElementById('cleared-bar'),
+      showResultBtn: document.getElementById('show-result-btn'),
+      playAgainBarBtn: document.getElementById('play-again-bar-btn')
+    };
+
+    /* ==========================================================================
+       UI描画・演出ヘルパー関数
+       ========================================================================== */
+    function formatTime(totalSec) {
+      const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const s = String(totalSec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function getCurrentTimestamp() {
+      const now = new Date();
+      return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    }
+
+    function scrollToBottom() {
+      requestAnimationFrame(() => {
+        dom.chatContainer.scrollTop = dom.chatContainer.scrollHeight;
+      });
+    }
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    // 画面グリッチ演出
+    function triggerGlitch(mode = 'light') {
+      const cls = mode === 'heavy' ? 'glitch-heavy' : 'glitch-light';
+      dom.appShell.classList.remove('glitch-light', 'glitch-heavy');
+      void dom.appShell.offsetWidth; // リフローさせて再発火
+      dom.appShell.classList.add(cls);
+      SoundFX.playGlitch(mode === 'heavy');
+      setTimeout(() => dom.appShell.classList.remove(cls), 700);
+    }
+
+    // テーマ・ヘッダーバッジ・進行度バーを現在のステージに合わせて更新
+    function updateVisualState() {
+      const stage = GAME_DATA.stages[Math.min(state.stageIndex, GAME_DATA.stages.length - 1)];
+
+      // テーマクラスを切り替え
+      dom.body.classList.remove('theme-normal', 'theme-warning', 'theme-danger', 'theme-critical', 'theme-unlocked');
+
+      if (state.cleared) {
+        dom.body.classList.add('theme-unlocked');
+        setBadgeStyle('UNLOCKED', 'emerald');
+        dom.progressLabel.textContent = 'SYSTEM UNLOCKED // 脱出完了';
+        dom.progressLabel.className = 'text-emerald-300 font-semibold';
+        dom.progressSub.textContent = 'DOOR OPEN';
+        updateProgressSegments(5, 'bg-emerald-400');
+        updateSendButtonColor('bg-emerald-500 hover:bg-emerald-400');
+        return;
+      }
+
+      dom.body.classList.add(stage.theme);
+      dom.progressLabel.textContent = stage.label;
+
+      if (stage.theme === 'theme-normal') {
+        setBadgeStyle('NORMAL', 'sky');
+        dom.progressLabel.className = 'text-sky-300 font-semibold';
+        dom.progressSub.textContent = 'STATUS: STABLE';
+        updateProgressSegments(state.stageIndex, 'bg-sky-400');
+        updateSendButtonColor('bg-sky-500 hover:bg-sky-400');
+      } else if (stage.theme === 'theme-warning') {
+        setBadgeStyle('WARNING', 'amber');
+        dom.progressLabel.className = 'text-amber-300 font-semibold';
+        dom.progressSub.textContent = 'ANOMALY DETECTED';
+        updateProgressSegments(state.stageIndex, 'bg-amber-400');
+        updateSendButtonColor('bg-amber-500 hover:bg-amber-400');
+      } else if (stage.theme === 'theme-danger') {
+        setBadgeStyle('WARNING', 'rose');
+        dom.progressLabel.className = 'text-rose-300 font-semibold';
+        dom.progressSub.textContent = 'ERR: MEMORY CORRUPT';
+        updateProgressSegments(state.stageIndex, 'bg-rose-400');
+        updateSendButtonColor('bg-rose-600 hover:bg-rose-500');
+      } else if (stage.theme === 'theme-critical') {
+        setBadgeStyle('CRITICAL', 'red');
+        dom.progressLabel.className = 'text-red-400 font-bold animate-pulse';
+        dom.progressSub.textContent = 'LOCKDOWN ACTIVE';
+        updateProgressSegments(4, 'bg-red-500');
+        updateSendButtonColor('bg-red-600 hover:bg-red-500');
+      }
+    }
+
+    function setBadgeStyle(text, color) {
+      dom.statusText.textContent = text;
+      const styles = {
+        sky: {
+          badge: 'bg-sky-500/20 text-sky-300 border-sky-400/40',
+          dot: 'bg-sky-400',
+          avatar: 'bg-sky-500/20 border-sky-400/50',
+          icon: 'text-sky-300'
+        },
+        amber: {
+          badge: 'bg-amber-500/20 text-amber-300 border-amber-400/50',
+          dot: 'bg-amber-400',
+          avatar: 'bg-amber-500/20 border-amber-400/50',
+          icon: 'text-amber-300'
+        },
+        rose: {
+          badge: 'bg-rose-500/20 text-rose-300 border-rose-400/50',
+          dot: 'bg-rose-400',
+          avatar: 'bg-rose-500/20 border-rose-400/50',
+          icon: 'text-rose-300'
+        },
+        red: {
+          badge: 'bg-red-600/30 text-red-200 border-red-500/80 shadow-[0_0_12px_rgba(239,68,68,0.6)]',
+          dot: 'bg-red-500',
+          avatar: 'bg-red-600/30 border-red-500/80',
+          icon: 'text-red-300'
+        },
+        emerald: {
+          badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50',
+          dot: 'bg-emerald-400',
+          avatar: 'bg-emerald-500/20 border-emerald-400/50',
+          icon: 'text-emerald-300'
+        }
+      };
+      const st = styles[color] || styles.sky;
+      dom.statusBadge.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono-tech font-bold border transition-all ${st.badge}`;
+      dom.statusDot.className = `w-1.5 h-1.5 rounded-full animate-pulse ${st.dot}`;
+      dom.aiAvatarHeader.className = `w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 transition-colors duration-500 ${st.avatar}`;
+      dom.aiAvatarIcon.className = `w-5 h-5 transition-colors duration-500 ${st.icon}`;
+    }
+
+    function updateProgressSegments(completedCount, fillClass) {
+      dom.progressSegments.forEach((seg, idx) => {
+        if (idx < completedCount) {
+          seg.className = `seg-fill h-full w-full transition-all duration-500 ${fillClass}`;
+        } else if (idx === completedCount && !state.cleared) {
+          seg.className = `seg-fill h-full w-1/2 transition-all duration-500 opacity-60 ${fillClass}`;
+        } else {
+          seg.className = 'seg-fill h-full w-0 transition-all duration-500';
+        }
+      });
+    }
+
+    function updateSendButtonColor(colorClasses) {
+      dom.sendBtn.className = `h-12 w-12 shrink-0 rounded-2xl disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center shadow-lg transition active:scale-95 cursor-pointer ${colorClasses}`;
+    }
+
+    /* ==========================================================================
+       チャットメッセージ追加関数（AI / ユーザー / システムログ / ヒント / タイピング）
+       ========================================================================== */
+    function escapeHtml(text) {
+      return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // AIメッセージを追加
+    function appendAIMessage(text, options = {}) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'flex items-end gap-2 animate-msg';
+
+      const isCritical = options.critical || (state.stageIndex === 4 && !state.cleared);
+      const isPuzzle = options.isPuzzle || false;
+
+      const labelHtml = isPuzzle
+        ? `<div class="inline-block px-2 py-0.5 mb-2 rounded-md text-[10px] font-mono-tech font-bold tracking-wider ${isCritical ? 'bg-red-500/30 text-red-200 border border-red-400/50' : 'bg-white/10 text-sky-300 border border-white/15'}">${options.badgeText || 'SECURITY CHALLENGE'}</div>`
+        : '';
+
+      const formatted = escapeHtml(text).replace(/\n/g, '<br>');
+
+      wrapper.innerHTML = `
+        <div class="w-7 h-7 rounded-lg bg-slate-800/90 border border-white/15 flex items-center justify-center shrink-0 mb-1">
+          <span class="font-mono-tech text-[10px] font-bold ${isCritical ? 'text-red-400' : 'text-sky-300'}">AI</span>
+        </div>
+        <div class="max-w-[84%] flex flex-col items-start">
+          <div class="ai-bubble rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-sm leading-relaxed text-slate-100 shadow-md ${isCritical ? 'border-red-500/70' : ''}">
+            ${labelHtml}
+            <div class="break-words">${formatted}</div>
+          </div>
+          <span class="text-[10px] text-slate-500 font-mono-tech mt-1 ml-1">${getCurrentTimestamp()}</span>
+        </div>
+      `;
+
+      dom.chatContainer.appendChild(wrapper);
+      SoundFX.playReceive();
+      scrollToBottom();
+    }
+
+    // ユーザーメッセージを追加
+    function appendUserMessage(text) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'flex justify-end animate-msg';
+      const formatted = escapeHtml(text).replace(/\n/g, '<br>');
+
+      wrapper.innerHTML = `
+        <div class="max-w-[80%] flex flex-col items-end">
+          <div class="user-bubble rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm leading-relaxed text-white shadow-md break-words">
+            ${formatted}
+          </div>
+          <span class="text-[10px] text-slate-500 font-mono-tech mt-1 mr-1">${getCurrentTimestamp()}</span>
+        </div>
+      `;
+
+      dom.chatContainer.appendChild(wrapper);
+      scrollToBottom();
+    }
+
+    // システムログ（エラーログ・警告・解除通知）を追加
+    function appendSystemLog(text, variant = 'warn') {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'flex justify-center animate-msg my-1';
+
+      const styles = {
+        warn: 'bg-amber-950/80 border-amber-500/50 text-amber-300',
+        critical: 'bg-red-950/90 border-red-500/80 text-red-200 shadow-[0_0_15px_rgba(239,68,68,0.4)]',
+        success: 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200 shadow-[0_0_15px_rgba(52,211,153,0.3)]',
+        info: 'bg-slate-800/80 border-slate-600/50 text-slate-300'
+      };
+
+      wrapper.innerHTML = `
+        <div class="w-full px-3 py-2 rounded-xl border font-mono-tech text-xs leading-relaxed text-center break-words ${styles[variant] || styles.info}">
+          ${escapeHtml(text)}
+        </div>
+      `;
+
+      dom.chatContainer.appendChild(wrapper);
+      scrollToBottom();
+    }
+
+    // ヒントカードを追加
+    function appendHintBubble(hintTitle, hintText) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'flex justify-center animate-msg';
+
+      wrapper.innerHTML = `
+        <div class="w-full px-3.5 py-2.5 rounded-2xl bg-amber-500/15 border border-amber-400/45 text-amber-100 text-xs sm:text-sm leading-relaxed">
+          <div class="flex items-center gap-1.5 font-bold text-amber-300 mb-1 text-xs">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+            </svg>
+            <span>${escapeHtml(hintTitle)}</span>
+          </div>
+          <p>${escapeHtml(hintText)}</p>
+        </div>
+      `;
+
+      dom.chatContainer.appendChild(wrapper);
+      SoundFX.playHint();
+      scrollToBottom();
+    }
+
+    // タイピングインジケーター表示・非表示
+    let typingEl = null;
+    function showTyping() {
+      hideTyping();
+      typingEl = document.createElement('div');
+      typingEl.className = 'flex items-end gap-2 animate-msg';
+      typingEl.innerHTML = `
+        <div class="w-7 h-7 rounded-lg bg-slate-800/90 border border-white/15 flex items-center justify-center shrink-0">
+          <span class="font-mono-tech text-[10px] font-bold text-slate-400">AI</span>
+        </div>
+        <div class="ai-bubble rounded-2xl rounded-bl-sm px-4 py-3 flex items-center gap-1.5">
+          <span class="typing-dot w-2 h-2 rounded-full bg-slate-300"></span>
+          <span class="typing-dot w-2 h-2 rounded-full bg-slate-300"></span>
+          <span class="typing-dot w-2 h-2 rounded-full bg-slate-300"></span>
+        </div>
+      `;
+      dom.chatContainer.appendChild(typingEl);
+      scrollToBottom();
+    }
+
+    function hideTyping() {
+      if (typingEl && typingEl.parentNode) {
+        typingEl.parentNode.removeChild(typingEl);
+      }
+      typingEl = null;
+    }
+
+    // タイピング演出付きでAIメッセージを送る
+    async function aiSay(text, delayMs = 700, options = {}) {
+      showTyping();
+      await sleep(delayMs);
+      hideTyping();
+      appendAIMessage(text, options);
+    }
+
+    function setBusy(flag) {
+      state.isBusy = flag;
+      dom.sendBtn.disabled = flag;
+      dom.hintBtn.disabled = flag || state.cleared;
+    }
+
+    /* ==========================================================================
+       タイマー制御
+       ========================================================================== */
+    function startTimer() {
+      stopTimer();
+      state.elapsedSeconds = 0;
+      dom.timerDisplay.textContent = '00:00';
+      state.timerId = setInterval(() => {
+        state.elapsedSeconds += 1;
+        dom.timerDisplay.textContent = formatTime(state.elapsedSeconds);
+      }, 1000);
+    }
+
+    function stopTimer() {
+      if (state.timerId) {
+        clearInterval(state.timerId);
+        state.timerId = null;
+      }
+    }
+
+    /* ==========================================================================
+       ゲーム進行メインロジック
+       ========================================================================== */
+    async function startGame() {
+      SoundFX.init();
+      SoundFX.playSend();
+
+      dom.openingOverlay.classList.add('hidden');
+      state.started = true;
+      state.cleared = false;
+      state.stageIndex = 0;
+      state.hintStepByStage = {};
+      state.totalHintsUsed = 0;
+
+      dom.chatContainer.innerHTML = '';
+      dom.chatForm.classList.remove('hidden');
+      dom.clearedBar.classList.add('hidden');
+      dom.clearModal.classList.add('hidden');
+      dom.hintBtn.disabled = false;
+
+      updateVisualState();
+      startTimer();
+
+      setBusy(true);
+      appendSystemLog('>> CONNECTION ESTABLISHED : M.U.S.I.C. LOCK SYSTEM v2.4', 'info');
+      await aiSay(GAME_DATA.welcomeMessage, 650);
+      await presentCurrentStage();
+      setBusy(false);
+      dom.chatInput.focus();
+    }
+
+    // 現在のステージの問題を出題
+    async function presentCurrentStage() {
+      const stage = GAME_DATA.stages[state.stageIndex];
+      updateVisualState();
+
+      if (stage.isFinalBugStage) {
+        // Final StageはStage 4クリア直後の演出で出題済み
+        return;
+      }
+
+      if (stage.id === 3) {
+        // Stage 3開始時に警告モードへ入ったことを視覚的に演出
+        triggerGlitch('light');
+      }
+
+      await aiSay(stage.question, 800, {
+        isPuzzle: true,
+        badgeText: `AUTH LEVEL ${stage.id} / 4`,
+        critical: stage.id === 4
+      });
+    }
+
+    // ヒント表示処理
+    function triggerHint() {
+      if (!state.started || state.cleared || state.isBusy) return;
+      const stage = GAME_DATA.stages[state.stageIndex];
+      if (!stage || !stage.hints || stage.hints.length === 0) return;
+
+      const usedForStage = state.hintStepByStage[state.stageIndex] || 0;
+
+      if (usedForStage < stage.hints.length) {
+        const hintIdx = usedForStage;
+        state.hintStepByStage[state.stageIndex] = usedForStage + 1;
+        state.totalHintsUsed += 1;
+        appendHintBubble(`ヒント ${hintIdx + 1} / ${stage.hints.length}`, stage.hints[hintIdx]);
+      } else {
+        // すでに全ヒント表示済みの場合は最後のヒントを再表示（回数は加算しない）
+        const lastIdx = stage.hints.length - 1;
+        appendHintBubble(`ヒント ${lastIdx + 1}（再表示）`, stage.hints[lastIdx]);
+      }
+    }
+
+    // ユーザーの入力を処理
+    async function handleUserInput(rawText) {
+      const trimmed = rawText.trim();
+      if (!trimmed || state.isBusy || state.cleared) return;
+
+      SoundFX.init();
+      SoundFX.playSend();
+      appendUserMessage(trimmed);
+
+      const normalized = normalizeForAnswer(trimmed);
+
+      // チャット内からのヒントコマンド判定（「ヒント」「ひんと」「hint」「？」）
+      if (normalized === 'ヒント' || normalized === 'HINT' || normalized === '?') {
+        triggerHint();
+        return;
+      }
+
+      setBusy(true);
+      const stage = GAME_DATA.stages[state.stageIndex];
+
+      // === Final Stage（暴走バグ攻略）の特別処理 ===
+      if (stage.isFinalBugStage) {
+        await handleFinalBugInput(trimmed, normalized, stage);
+        setBusy(false);
+        if (!state.cleared) dom.chatInput.focus();
+        return;
+      }
+
+      // === 通常ステージ（Stage 1〜4）の判定 ===
+      if (stage.answers.includes(normalized)) {
+        // 正解！
+        SoundFX.playSuccess();
+
+        // ステージ別のクリア演出
+        if (stage.onClearEffect === 'lightGlitch') {
+          await sleep(250);
+          triggerGlitch('light');
+        } else if (stage.onClearEffect === 'heavyGlitch') {
+          await sleep(250);
+          triggerGlitch('heavy');
+        } else if (stage.onClearEffect === 'criticalLockdown') {
+          await sleep(300);
+          state.stageIndex += 1; // Final Stageの真っ赤なテーマへ先に切り替え
+          updateVisualState();
+          triggerGlitch('heavy');
+          await aiSay(stage.clearReply, 900, { critical: true });
+          if (stage.clearSystemLog) {
+            await sleep(300);
+            appendSystemLog(stage.clearSystemLog, 'critical');
+          }
+          setBusy(false);
+          dom.chatInput.focus();
+          return;
+        }
+
+        await aiSay(stage.clearReply, 700);
+
+        if (stage.clearSystemLog) {
+          await sleep(250);
+          appendSystemLog(stage.clearSystemLog, 'warn');
+        }
+
+        // 次のステージへ進む
+        state.stageIndex += 1;
+        await sleep(350);
+        await presentCurrentStage();
+      } else if (stage.nearMissAnswers && stage.nearMissAnswers.includes(normalized)) {
+        // 惜しい回答（例：Stage 2の逆順）
+        SoundFX.playError();
+        await aiSay(stage.nearMissReply, 600);
+      } else {
+        // 不正解
+        SoundFX.playError();
+        await aiSay(stage.wrongReply, 550);
+      }
+
+      setBusy(false);
+      dom.chatInput.focus();
+    }
+
+    // Final Stage（文字逆順バグ）の判定と脱出シーケンス
+    async function handleFinalBugInput(rawTrimmed, normalized, stage) {
+      const reversedRaw = reverseString(rawTrimmed);
+
+      // 正解判定（NEPO または ョジイカ）
+      if (stage.answers.includes(normalized)) {
+        const recognizedText = normalized === 'NEPO' ? 'OPEN' : 'かいじょ';
+        triggerGlitch('heavy');
+
+        await aiSay(
+          `受信データ：「${recognizedText}」……ナ、ナンダト！？逆カラ打チ込ンダダト！？\nギガガ…シ、システム強制終了……ロックヲ解除シマス……`,
+          850,
+          { critical: true }
+        );
+
+        await sleep(500);
+        triggerGlitch('light');
+        await sleep(450);
+
+        // 脱出成功状態へ移行！
+        stopTimer();
+        state.cleared = true;
+        updateVisualState();
+        SoundFX.playFanfare();
+
+        appendSystemLog('>> EMERGENCY OVERRIDE SUCCESSFUL // 部室スマートロックを解除しました', 'success');
+        await aiSay(
+          'システムが正常に再起動されました。部室の電子ロックが解除されました！\n脱出成功おめでとうございます！',
+          650
+        );
+
+        // 下部バーをクリア用へ切り替え＆リザルトモーダル表示
+        dom.chatForm.classList.add('hidden');
+        dom.clearedBar.classList.remove('hidden');
+        await sleep(600);
+        showClearModal();
+        return;
+      }
+
+      // 普通に「OPEN」と打った場合の煽りセリフ
+      SoundFX.playError();
+      if (normalized === 'OPEN') {
+        await aiSay(
+          `受信データ：「${reversedRaw}」……ハハハ！ソレハ「OPEN」デハナイ！無効ダ！`,
+          600,
+          { critical: true }
+        );
+      } else {
+        await aiSay(
+          `受信データ：「${reversedRaw}」……意味不明ナ文字列ダ！ソンナモノデ扉ハ開カナイゾ！`,
+          600,
+          { critical: true }
+        );
+      }
+    }
+
+    // 脱出成功リザルトモーダルを表示
+    function showClearModal() {
+      dom.resultTime.textContent = formatTime(state.elapsedSeconds);
+      dom.resultHints.textContent = `${state.totalHintsUsed} 回`;
+
+      // クリアタイムとヒント回数に応じた称号
+      let rank = '音律の脱出者';
+      if (state.totalHintsUsed === 0 && state.elapsedSeconds <= 300) {
+        rank = '伝説のシステム攻略者';
+      } else if (state.totalHintsUsed === 0) {
+        rank = '完全制覇・脱出マスター';
+      } else if (state.totalHintsUsed <= 2) {
+        rank = 'ひらめきの音楽家';
+      } else {
+        rank = '不屈の部室脱出チャレンジャー';
+      }
+
+      dom.resultRank.textContent = rank;
+      dom.clearModal.classList.remove('hidden');
+    }
+
+    // ゲームを初期状態（オープニング画面）へ完全リセット
+    function resetGame() {
+      stopTimer();
+      hideTyping();
+      state.started = false;
+      state.cleared = false;
+      state.stageIndex = 0;
+      state.hintStepByStage = {};
+      state.totalHintsUsed = 0;
+      state.elapsedSeconds = 0;
+      state.isBusy = false;
+
+      dom.timerDisplay.textContent = '00:00';
+      dom.chatContainer.innerHTML = '';
+      dom.chatInput.value = '';
+      dom.chatForm.classList.remove('hidden');
+      dom.clearedBar.classList.add('hidden');
+      dom.resetModal.classList.add('hidden');
+      dom.clearModal.classList.add('hidden');
+      dom.openingOverlay.classList.remove('hidden');
+      dom.sendBtn.disabled = false;
+      dom.hintBtn.disabled = false;
+
+      updateVisualState();
+    }
+
+    /* ==========================================================================
+       イベントリスナー登録
+       ========================================================================== */
+    dom.startBtn.addEventListener('click', startGame);
+
+    // フォーム送信（ボタンクリック / Enter）
+    dom.chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = dom.chatInput.value;
+      if (!val.trim() || state.isBusy) return;
+      dom.chatInput.value = '';
+      handleUserInput(val);
+    });
+
+    // 日本語変換（IME確定）のEnterで誤送信しないためのガード
+    dom.chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) {
+        e.preventDefault();
+      }
+    });
+
+    // サウンドON/OFF切替
+    dom.soundBtn.addEventListener('click', () => {
+      SoundFX.init();
+      SoundFX.enabled = !SoundFX.enabled;
+      dom.iconSoundOn.classList.toggle('hidden', !SoundFX.enabled);
+      dom.iconSoundOff.classList.toggle('hidden', SoundFX.enabled);
+      if (SoundFX.enabled) SoundFX.playReceive();
+    });
+
+    // ヒントボタン
+    dom.hintBtn.addEventListener('click', () => {
+      SoundFX.init();
+      triggerHint();
+    });
+
+    // リセットボタン＆確認モーダル
+    dom.resetBtn.addEventListener('click', () => {
+      if (!state.started) return;
+      dom.resetModal.classList.remove('hidden');
+    });
+    dom.cancelResetBtn.addEventListener('click', () => {
+      dom.resetModal.classList.add('hidden');
+    });
+    dom.confirmResetBtn.addEventListener('click', resetGame);
+
+    // クリアモーダル操作
+    dom.closeClearBtn.addEventListener('click', () => {
+      dom.clearModal.classList.add('hidden');
+    });
+    dom.replayBtn.addEventListener('click', resetGame);
+    dom.showResultBtn.addEventListener('click', showClearModal);
+    dom.playAgainBarBtn.addEventListener('click', resetGame);
+
+    // 初期テーマ描画
+    updateVisualState();
+  </script>
+</body>
+</html>
